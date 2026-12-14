@@ -1,0 +1,1067 @@
+package ui;
+import model.*;
+import service.*;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.table.*;
+import java.awt.*;
+import java.awt.event.*;
+import java.awt.geom.*;
+import java.awt.image.BufferedImage;
+import java.sql.Date;
+import java.sql.SQLException;
+import java.sql.Time;
+import java.text.SimpleDateFormat;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+public class StudentDashboard extends JFrame {
+   private static final long serialVersionUID = 1L;
+   private final Student student;
+   private final AppointmentManager appointmentManager = new AppointmentManager();
+   private final AnnouncementManager announcementManager = new AnnouncementManager();
+   private final UserManager userManager = new UserManager();
+   // BSU Red Spartan Student Portal Palette
+   private static final Color HEADER_MAROON   = new Color(140, 29, 36);   // #8C1D24
+   private static final Color BG_BLUSH        = new Color(253, 244, 243); // #FDF4F3
+   private static final Color BSU_CRIMSON     = new Color(192, 33, 42);   // #C0212A
+   private static final Color CRIMSON_BTN     = new Color(227, 66, 74);   // #E3424A
+   private static final Color CRIMSON_HOVER   = new Color(198, 42, 50);   // #C62A32
+   private static final Color DARK_MAROON     = new Color(128, 24, 28);   // #80181C
+   private static final Color PILL_BLUSH      = new Color(252, 236, 236); // #FCECEC
+   private static final Color FEED_BAR_PINK   = new Color(250, 214, 214); // #FAD6D6
+   private static final Color FEED_BAR_HOVER  = new Color(246, 198, 198); // #F6C6C6
+   private static final Color TABLE_HDR_PINK  = new Color(248, 198, 198); // #F8C6C6
+   private static final Color ROW_PILL_BG     = new Color(253, 248, 248); // #FDF8F8
+   private static final Color ROW_PILL_BORDER = new Color(235, 198, 198); // #EBC6C6
+   private static final Color STATUS_PENDING  = new Color(227, 66, 74);   // #E3424A
+   private static final Color STATUS_CONFIRMED= new Color(192, 33, 42);   // #C0212A
+   private static final Color STATUS_COMPLETED= new Color(16, 137, 115);  // #108973
+   private static final Color STATUS_CANCELLED= new Color(34, 36, 42);    // #22242A
+   private static final Color POPUP_CORAL_RED = new Color(227, 66, 74);   // #E3424A
+   private static final Color POPUP_INNER_WHT = new Color(253, 247, 247); // #FDF7F7
+   private static final Color POPUP_OK_BLUSH  = new Color(250, 218, 218); // #FADADA
+   private static final Color TEXT_DARK       = new Color(45, 45, 50);
+   private static final Color TEXT_MUTED      = new Color(100, 96, 98);
+   private final CardLayout contentCards = new CardLayout();
+   private final JPanel contentPanel = new JPanel(contentCards);
+   private JButton tabBookBtn;
+   private JButton tabAnnBtn;
+   private int activeTabIndex = 0;
+   // Booking Form Components
+   private final JComboBox<String> cmbServiceType = new JComboBox<>(new String[]{
+           "Medical Consultation", "Dental Check-Up"
+   });
+   private final JComboBox<User> cmbProvider = new JComboBox<>();
+   private final JTextField txtDate = new JTextField(LocalDate.now().toString());
+   private final JComboBox<Time> cmbSlots = new JComboBox<>();
+   private final JTextField txtReason = new JTextField();
+   // Appointments Table
+   private final List<Appointment> myAppointments = new ArrayList<>();
+   private final DefaultTableModel apptModel = new DefaultTableModel(
+           new String[]{"ID", "Service", "Provider", "Date", "Time", "Reason", "Status"}, 0
+   ) {
+       @Override
+       public boolean isCellEditable(int row, int column) {
+           return false;
+       }
+   };
+   private final JTable apptTable = new JTable(apptModel);
+   // Announcements Feed Container (Card-style feed)
+   private final JPanel annCardsContainer = new JPanel();
+   public StudentDashboard(Student student) {
+       this.student = student;
+       setTitle("Student Portal - " + student.getFullName());
+       setSize(1020, 690);
+       setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+       setLocationRelativeTo(null);
+       setIconImage(createWindowIcon());
+       JPanel root = new JPanel(new BorderLayout());
+       root.setBackground(BG_BLUSH);
+       root.add(buildTopHeaderAndTabs(), BorderLayout.NORTH);
+       contentPanel.setOpaque(false);
+       contentPanel.add(buildBookAppointmentTab(), "BOOK");
+       contentPanel.add(buildAnnouncementsTab(), "ANN");
+       root.add(contentPanel, BorderLayout.CENTER);
+       setContentPane(root);
+       loadProvidersForService();
+       loadAvailableSlots();
+       loadMyAppointments();
+       loadAnnouncements();
+   }
+   private JPanel buildTopHeaderAndTabs() {
+       JPanel topContainer = new JPanel();
+       topContainer.setLayout(new BoxLayout(topContainer, BoxLayout.Y_AXIS));
+       topContainer.setBackground(HEADER_MAROON);
+       JPanel titleBar = new JPanel(new BorderLayout());
+       titleBar.setBackground(HEADER_MAROON);
+       titleBar.setBorder(new EmptyBorder(12, 22, 8, 22));
+       JLabel lblTitle = new JLabel("Student Portal - " + student.getFullName());
+       lblTitle.setFont(new Font("Segoe UI", Font.BOLD, 23));
+       lblTitle.setForeground(Color.WHITE);
+       JLabel lblLogout = new JLabel("Logout");
+       lblLogout.setFont(new Font("Segoe UI", Font.BOLD, 17));
+       lblLogout.setForeground(Color.WHITE);
+       lblLogout.setCursor(new Cursor(Cursor.HAND_CURSOR));
+       lblLogout.addMouseListener(new MouseAdapter() {
+           @Override
+           public void mouseClicked(MouseEvent e) {
+               dispose();
+               new LoginFrame().setVisible(true);
+           }
+       });
+       titleBar.add(lblTitle, BorderLayout.WEST);
+       titleBar.add(lblLogout, BorderLayout.EAST);
+       JSeparator sep = new JSeparator();
+       sep.setForeground(new Color(105, 18, 24));
+       JPanel tabBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 0));
+       tabBar.setBackground(HEADER_MAROON);
+       tabBar.setBorder(new EmptyBorder(2, 16, 0, 16));
+       tabBookBtn = createUnderlineTab("Book Appointment", 0);
+       tabAnnBtn  = createUnderlineTab("Announcements", 1);
+       tabBookBtn.addActionListener(e -> switchTab(0));
+       tabAnnBtn.addActionListener(e -> switchTab(1));
+       tabBar.add(tabBookBtn);
+       tabBar.add(tabAnnBtn);
+       topContainer.add(titleBar);
+       topContainer.add(sep);
+       topContainer.add(tabBar);
+       return topContainer;
+   }
+   private JButton createUnderlineTab(String title, int index) {
+       JButton btn = new JButton(title) {
+           @Override
+           protected void paintComponent(Graphics g) {
+               super.paintComponent(g);
+               if (activeTabIndex == index) {
+                   Graphics2D g2 = (Graphics2D) g.create();
+                   g2.setColor(CRIMSON_BTN);
+                   g2.fillRect(0, getHeight() - 4, getWidth(), 4);
+                   g2.dispose();
+               }
+           }
+       };
+       btn.setFont(new Font("Segoe UI", Font.BOLD, 15));
+       btn.setForeground(Color.WHITE);
+       btn.setContentAreaFilled(false);
+       btn.setBorderPainted(false);
+       btn.setFocusPainted(false);
+       btn.setCursor(new Cursor(Cursor.HAND_CURSOR));
+       btn.setBorder(new EmptyBorder(8, 12, 10, 12));
+       return btn;
+   }
+   private void switchTab(int index) {
+       activeTabIndex = index;
+       tabBookBtn.repaint();
+       tabAnnBtn.repaint();
+       if (index == 0) {
+           contentCards.show(contentPanel, "BOOK");
+           loadMyAppointments();
+       } else {
+           contentCards.show(contentPanel, "ANN");
+           loadAnnouncements();
+       }
+   }
+   // =========================================================================
+   // TAB 1: BOOK APPOINTMENT + MY APPOINTMENTS
+   // =========================================================================
+   private JPanel buildBookAppointmentTab() {
+       JPanel outer = new JPanel(new BorderLayout(0, 16));
+       outer.setOpaque(false);
+       outer.setBorder(new EmptyBorder(18, 28, 18, 28));
+       JPanel formCard = createRoundedWhiteCard(26);
+       formCard.setLayout(new GridBagLayout());
+       formCard.setBorder(new EmptyBorder(16, 24, 16, 24));
+       JPanel servicePill  = wrapComboInPill(cmbServiceType, 260, 34, PILL_BLUSH, Color.BLACK);
+       JPanel providerPill = wrapComboInPill(cmbProvider, 290, 34, PILL_BLUSH, Color.BLACK);
+       JPanel datePill     = wrapFieldInPill(txtDate, 260, 34, PILL_BLUSH, Color.BLACK, SwingConstants.LEFT);
+       JPanel slotPill     = wrapComboInPill(cmbSlots, 250, 34, PILL_BLUSH, Color.BLACK);
+       JPanel reasonPill   = wrapFieldInPill(txtReason, 260, 34, PILL_BLUSH, Color.BLACK, SwingConstants.LEFT);
+       // Format java.sql.Time cleanly as "09:00 AM"
+       cmbSlots.setRenderer(new DefaultListCellRenderer() {
+           @Override
+           public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                         boolean isSelected, boolean cellHasFocus) {
+               JLabel lbl = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+               lbl.setFont(new Font("Segoe UI", Font.BOLD, 13));
+               lbl.setBorder(new EmptyBorder(4, 8, 4, 8));
+               if (value instanceof Time t) {
+                   lbl.setText(t.toLocalTime().format(DateTimeFormatter.ofPattern("hh:mm a")));
+               } else if (value == null) {
+                   lbl.setText("No available slots");
+               }
+               if (index == -1) {
+                   lbl.setOpaque(false);
+                   lbl.setForeground(TEXT_DARK);
+               } else {
+                   lbl.setOpaque(true);
+                   lbl.setBackground(isSelected ? BSU_CRIMSON : Color.WHITE);
+                   lbl.setForeground(isSelected ? Color.WHITE : TEXT_DARK);
+               }
+               return lbl;
+           }
+       });
+       JButton btnRefreshSlots = new JButton(createRefreshIcon(Color.BLACK, 22));
+       btnRefreshSlots.setContentAreaFilled(false);
+       btnRefreshSlots.setBorderPainted(false);
+       btnRefreshSlots.setFocusPainted(false);
+       btnRefreshSlots.setCursor(new Cursor(Cursor.HAND_CURSOR));
+       btnRefreshSlots.setPreferredSize(new Dimension(32, 34));
+       btnRefreshSlots.setToolTipText("Refresh available slots");
+       btnRefreshSlots.addActionListener(e -> loadAvailableSlots());
+       JPanel slotWithRefresh = new JPanel(new BorderLayout(6, 0));
+       slotWithRefresh.setOpaque(false);
+       slotWithRefresh.add(slotPill, BorderLayout.CENTER);
+       slotWithRefresh.add(btnRefreshSlots, BorderLayout.EAST);
+       JButton btnBook = createCrimsonActionPill("Book Appointment", 290, 34);
+       btnBook.addActionListener(e -> handleBookAppointment());
+       cmbServiceType.addActionListener(e -> {
+           loadProvidersForService();
+           loadAvailableSlots();
+       });
+       cmbProvider.addActionListener(e -> loadAvailableSlots());
+       txtDate.addActionListener(e -> loadAvailableSlots());
+       GridBagConstraints gbc = new GridBagConstraints();
+       gbc.insets = new Insets(6, 6, 6, 12);
+       gbc.fill = GridBagConstraints.HORIZONTAL;
+       gbc.gridy = 0;
+       gbc.gridx = 0; gbc.weightx = 0.0;
+       formCard.add(makeBoldLabel("Service Type :"), gbc);
+       gbc.gridx = 1; gbc.weightx = 0.48;
+       formCard.add(servicePill, gbc);
+       gbc.gridx = 2; gbc.weightx = 0.0;
+       formCard.add(makeBoldLabel("Doctor / Dentist :"), gbc);
+       gbc.gridx = 3; gbc.weightx = 0.52;
+       formCard.add(providerPill, gbc);
+       gbc.gridy = 1;
+       gbc.gridx = 0; gbc.weightx = 0.0;
+       formCard.add(makeBoldLabel("Date (YYYY-MM-DD) :"), gbc);
+       gbc.gridx = 1; gbc.weightx = 0.48;
+       formCard.add(datePill, gbc);
+       gbc.gridx = 2; gbc.weightx = 0.0;
+       formCard.add(makeBoldLabel("Available Slot :"), gbc);
+       gbc.gridx = 3; gbc.weightx = 0.52;
+       formCard.add(slotWithRefresh, gbc);
+       gbc.gridy = 2;
+       gbc.gridx = 0; gbc.weightx = 0.0;
+       formCard.add(makeBoldLabel("Reason :"), gbc);
+       gbc.gridx = 1; gbc.weightx = 0.48;
+       formCard.add(reasonPill, gbc);
+       gbc.gridx = 2; gbc.gridwidth = 2; gbc.weightx = 0.52;
+       formCard.add(btnBook, gbc);
+       // Bottom White Card: My Appointments
+       JPanel tableCard = createRoundedWhiteCard(26);
+       tableCard.setLayout(new BorderLayout(0, 12));
+       tableCard.setBorder(new EmptyBorder(14, 18, 16, 18));
+       JPanel topRow = new JPanel(new BorderLayout());
+       topRow.setOpaque(false);
+       JLabel lblMyAppts = new JLabel("My appointments");
+       lblMyAppts.setFont(new Font("Segoe UI", Font.BOLD, 17));
+       lblMyAppts.setForeground(DARK_MAROON);
+       JButton btnCancelSel = createDarkActionPill("Cancel Selected", 150, 32);
+       btnCancelSel.addActionListener(e -> handleCancelSelected());
+       topRow.add(lblMyAppts, BorderLayout.WEST);
+       topRow.add(btnCancelSel, BorderLayout.EAST);
+       stylePillTable(apptTable, 6);
+       apptTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+       apptTable.getColumnModel().getColumn(0).setPreferredWidth(50);
+       apptTable.getColumnModel().getColumn(1).setPreferredWidth(145);
+       apptTable.getColumnModel().getColumn(2).setPreferredWidth(145);
+       apptTable.getColumnModel().getColumn(3).setPreferredWidth(100);
+       apptTable.getColumnModel().getColumn(4).setPreferredWidth(90);
+       apptTable.getColumnModel().getColumn(5).setPreferredWidth(155);
+       apptTable.getColumnModel().getColumn(6).setPreferredWidth(120);
+       JScrollPane scroll = new JScrollPane(apptTable);
+       scroll.setBorder(BorderFactory.createEmptyBorder());
+       scroll.getViewport().setBackground(Color.WHITE);
+       tableCard.add(topRow, BorderLayout.NORTH);
+       tableCard.add(scroll, BorderLayout.CENTER);
+       outer.add(formCard, BorderLayout.NORTH);
+       outer.add(tableCard, BorderLayout.CENTER);
+       return outer;
+   }
+   // =========================================================================
+   // TAB 2: ANNOUNCEMENTS (Card Feed + Refresh Announcement Feed Pill Bar)
+   // =========================================================================
+   private JPanel buildAnnouncementsTab() {
+       JPanel outer = new JPanel(new BorderLayout(0, 14));
+       outer.setOpaque(false);
+       outer.setBorder(new EmptyBorder(14, 34, 18, 34));
+       // Full-width soft blush pill button: "Refresh Announcement Feed ↻"
+       JButton btnRefreshFeed = new JButton("Refresh Announcement Feed ") {
+           @Override
+           protected void paintComponent(Graphics g) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               int w = getWidth();
+               int h = getHeight();
+               g2.setColor(getModel().isRollover() ? FEED_BAR_HOVER : FEED_BAR_PINK);
+               g2.fillRoundRect(0, 0, w, h, h, h);
+               g2.dispose();
+               super.paintComponent(g);
+           }
+       };
+       btnRefreshFeed.setIcon(createRefreshIcon(BSU_CRIMSON, 18));
+       btnRefreshFeed.setHorizontalTextPosition(SwingConstants.LEFT);
+       btnRefreshFeed.setIconTextGap(6);
+       btnRefreshFeed.setFont(new Font("Segoe UI", Font.BOLD, 17));
+       btnRefreshFeed.setForeground(BSU_CRIMSON);
+       btnRefreshFeed.setContentAreaFilled(false);
+       btnRefreshFeed.setBorderPainted(false);
+       btnRefreshFeed.setFocusPainted(false);
+       btnRefreshFeed.setCursor(new Cursor(Cursor.HAND_CURSOR));
+       btnRefreshFeed.setPreferredSize(new Dimension(920, 34));
+       btnRefreshFeed.addActionListener(e -> loadAnnouncements());
+       annCardsContainer.setOpaque(false);
+       annCardsContainer.setLayout(new BoxLayout(annCardsContainer, BoxLayout.Y_AXIS));
+       // Wrapper keeps cards top-aligned when there are only 1–2 announcements
+       JPanel scrollContent = new JPanel(new BorderLayout());
+       scrollContent.setBackground(BG_BLUSH);
+       scrollContent.add(annCardsContainer, BorderLayout.NORTH);
+       JScrollPane scroll = new JScrollPane(scrollContent);
+       scroll.setBorder(BorderFactory.createEmptyBorder());
+       scroll.getViewport().setBackground(BG_BLUSH);
+       scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+       scroll.getVerticalScrollBar().setUnitIncrement(14);
+       outer.add(btnRefreshFeed, BorderLayout.NORTH);
+       outer.add(scroll, BorderLayout.CENTER);
+       return outer;
+   }
+   private JPanel createAnnouncementFeedCard(Announcement a, String timestamp) {
+       JPanel card = createRoundedWhiteCard(26);
+       card.setLayout(new BorderLayout(0, 10));
+       card.setBorder(new EmptyBorder(16, 22, 18, 22));
+       card.setMaximumSize(new Dimension(Integer.MAX_VALUE, 145));
+       // Top row: Left (Title + "Posted by Admin staff"), Right (Timestamp)
+       JPanel topRow = new JPanel(new BorderLayout());
+       topRow.setOpaque(false);
+       JPanel titleGroup = new JPanel();
+       titleGroup.setOpaque(false);
+       titleGroup.setLayout(new BoxLayout(titleGroup, BoxLayout.Y_AXIS));
+       JLabel lblTitle = new JLabel(a.getTitle());
+       lblTitle.setFont(new Font("Segoe UI", Font.BOLD, 17));
+       lblTitle.setForeground(DARK_MAROON);
+       JLabel lblAuthor = new JLabel("Posted by Admin staff");
+       lblAuthor.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+       lblAuthor.setForeground(TEXT_MUTED);
+       titleGroup.add(lblTitle);
+       titleGroup.add(Box.createVerticalStrut(2));
+       titleGroup.add(lblAuthor);
+       JLabel lblDate = new JLabel(timestamp);
+       lblDate.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+       lblDate.setForeground(TEXT_DARK);
+       lblDate.setVerticalAlignment(SwingConstants.TOP);
+       topRow.add(titleGroup, BorderLayout.WEST);
+       topRow.add(lblDate, BorderLayout.EAST);
+       // Bottom row: Announcement body text
+       JLabel lblMsg = new JLabel(
+               "<html><div style='width:840px;'>" + a.getMessage() + "</div></html>"
+       );
+       lblMsg.setFont(new Font("Segoe UI", Font.BOLD, 14));
+       lblMsg.setForeground(TEXT_DARK);
+       card.add(topRow, BorderLayout.NORTH);
+       card.add(lblMsg, BorderLayout.CENTER);
+       return card;
+   }
+   // =========================================================================
+   // DATA LOADING & VALIDATED BOOKING LOGIC
+   // =========================================================================
+   private void loadProvidersForService() {
+       cmbProvider.removeAllItems();
+       String service = (String) cmbServiceType.getSelectedItem();
+       String targetRole = "Dental Check-Up".equalsIgnoreCase(service) ? "DENTIST" : "DOCTOR";
+       try {
+           for (User u : userManager.getProvidersByRole(targetRole)) {
+               cmbProvider.addItem(u);
+           }
+       } catch (SQLException ex) {
+           showStyledMessage("Error loading providers:<br>" + ex.getMessage());
+       }
+   }
+   private void loadAvailableSlots() {
+       cmbSlots.removeAllItems();
+       User provider = (User) cmbProvider.getSelectedItem();
+       if (provider == null) return;
+       try {
+           Date date = Date.valueOf(txtDate.getText().trim());
+           for (Time slotTime : appointmentManager.getAvailableSlots(provider.getUserId(), date)) {
+               cmbSlots.addItem(slotTime);
+           }
+       } catch (IllegalArgumentException ignored) {
+           // Wait until user finishes typing a valid YYYY-MM-DD date
+       } catch (SQLException ex) {
+           showStyledMessage("Error loading time slots:<br>" + ex.getMessage());
+       }
+   }
+   private void handleBookAppointment() {
+       String service = (String) cmbServiceType.getSelectedItem();
+       User provider = (User) cmbProvider.getSelectedItem();
+       String dateStr = txtDate.getText().trim();
+       Time slotTime = (Time) cmbSlots.getSelectedItem();
+       String reason = txtReason.getText().trim();
+       if (provider == null) {
+           showStyledMessage("Please select a Doctor<br>or Dentist first.");
+           return;
+       }
+       // 1. Validate Date Format
+       LocalDate chosenDate;
+       try {
+           chosenDate = LocalDate.parse(dateStr);
+       } catch (Exception ex) {
+           showStyledMessage("Invalid date format.<br>Use <b>YYYY-MM-DD</b> (e.g., 2026-12-07).");
+           return;
+       }
+       // 2. Reject Past Dates Immediately
+       LocalDate today = LocalDate.now();
+       if (chosenDate.isBefore(today)) {
+           showStyledMessage("Cannot book a past date.<br>Please select today or a future date.");
+           return;
+       }
+       // 3. Reject Past Time Slots Today
+       if (slotTime != null && chosenDate.equals(today)) {
+           LocalTime slotStart = slotTime.toLocalTime();
+           if (!slotStart.isAfter(LocalTime.now())) {
+               String formatted = slotStart.format(DateTimeFormatter.ofPattern("hh:mm a"));
+               showStyledMessage("The <b>" + formatted + "</b> slot has already<br>passed today. Please pick a later time.");
+               return;
+           }
+       }
+       // 4. Validate Clinic Operating Days (Mon-Thu general; Tue & Thu for Dentist)
+       DayOfWeek dow = chosenDate.getDayOfWeek();
+       if (dow == DayOfWeek.FRIDAY || dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) {
+           showStyledMessage("The university clinic is only<br>open Monday to Thursday.");
+           return;
+       }
+       if ("Dental Check-Up".equalsIgnoreCase(service)
+               && dow != DayOfWeek.TUESDAY && dow != DayOfWeek.THURSDAY) {
+           showStyledMessage("Dental services are only available<br>on <b>Tuesday and Thursday</b>.");
+           return;
+       }
+       // 5. Validate Selected Slot & Reason
+       if (slotTime == null) {
+           showStyledMessage("No available time slot selected.<br>Click the refresh icon or pick another date.");
+           return;
+       }
+       if (reason.isEmpty()) {
+           showStyledMessage("Please enter your Reason<br>for the visit.");
+           return;
+       }
+       try {
+           boolean booked = appointmentManager.bookAppointment(
+                   student.getUserId(),
+                   provider.getUserId(),
+                   service,
+                   Date.valueOf(chosenDate),
+                   slotTime,
+                   reason
+           );
+           if (booked) {
+               showStyledMessage("Appointment booked!<br>Status: <b>PENDING</b>");
+               txtReason.setText("");
+               loadAvailableSlots();
+               loadMyAppointments();
+           } else {
+               showStyledMessage("Could not book this slot.<br>You may already have a booking for this service today, or the slot was taken.");
+               loadAvailableSlots();
+           }
+       } catch (SQLException ex) {
+           showStyledMessage("Booking error:<br>" + ex.getMessage());
+       }
+   }
+   private void loadMyAppointments() {
+       apptModel.setRowCount(0);
+       myAppointments.clear();
+       try {
+           for (Appointment a : appointmentManager.getAppointmentsByStudent(student.getUserId())) {
+               myAppointments.add(a);
+               String timeStr = a.getAppointmentTime() != null
+                       ? a.getAppointmentTime().toLocalTime().format(DateTimeFormatter.ofPattern("hh:mm a"))
+                       : "";
+               apptModel.addRow(new Object[]{
+                       a.getAppointmentId(),
+                       a.getServiceType(),
+                       a.getProviderName(),
+                       a.getAppointmentDate(),
+                       timeStr,
+                       a.getReason(),
+                       a.getStatus()
+               });
+           }
+       } catch (SQLException ex) {
+           showStyledMessage("Error loading appointments:<br>" + ex.getMessage());
+       }
+   }
+   private void handleCancelSelected() {
+       int viewRow = apptTable.getSelectedRow();
+       if (viewRow == -1) {
+           showStyledMessage("Select an appointment row<br>to cancel first.");
+           return;
+       }
+       int modelRow = apptTable.convertRowIndexToModel(viewRow);
+       Appointment sel = myAppointments.get(modelRow);
+       if ("COMPLETED".equalsIgnoreCase(sel.getStatus()) ||
+               "CANCELLED".equalsIgnoreCase(sel.getStatus())) {
+           showStyledMessage("Only <b>PENDING</b> or <b>CONFIRMED</b><br>appointments can be cancelled.");
+           return;
+       }
+       if (!showStyledConfirm("Cancel your appointment with<br><b>" + sel.getProviderName() + "</b>?")) {
+           return;
+       }
+       try {
+           if (appointmentManager.cancelAndReleaseSlot(sel.getAppointmentId())) {
+               showStyledMessage("Appointment cancelled<br>and time slot released.");
+               loadAvailableSlots();
+               loadMyAppointments();
+           }
+       } catch (SQLException ex) {
+           showStyledMessage("Cancel error:<br>" + ex.getMessage());
+       }
+   }
+   private void loadAnnouncements() {
+       annCardsContainer.removeAll();
+       try {
+           SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+           List<Announcement> list = announcementManager.getPublishedAnnouncements();
+           if (list.isEmpty()) {
+               JPanel emptyCard = createRoundedWhiteCard(26);
+               emptyCard.setLayout(new BorderLayout());
+               emptyCard.setBorder(new EmptyBorder(24, 22, 24, 22));
+               JLabel lblEmpty = new JLabel("No clinic announcements posted at this time.", SwingConstants.CENTER);
+               lblEmpty.setFont(new Font("Segoe UI", Font.BOLD, 15));
+               lblEmpty.setForeground(TEXT_MUTED);
+               emptyCard.add(lblEmpty, BorderLayout.CENTER);
+               annCardsContainer.add(emptyCard);
+           } else {
+               for (int i = 0; i < list.size(); i++) {
+                   Announcement a = list.get(i);
+                   String ts = a.getDatePosted() != null ? fmt.format(a.getDatePosted()) : "";
+                   annCardsContainer.add(createAnnouncementFeedCard(a, ts));
+                   if (i < list.size() - 1) {
+                       annCardsContainer.add(Box.createVerticalStrut(14));
+                   }
+               }
+           }
+       } catch (SQLException ex) {
+           showStyledMessage("Error loading announcements:<br>" + ex.getMessage());
+       }
+       annCardsContainer.revalidate();
+       annCardsContainer.repaint();
+   }
+   // =========================================================================
+   // CUSTOM "Message!" & "Confirm!" POPUPS (Dead-Center Text Alignment)
+   // =========================================================================
+   private void showStyledMessage(String htmlMessage) {
+       JDialog dialog = new JDialog(this, "Message!", true);
+       dialog.setUndecorated(true);
+       dialog.setBackground(new Color(0, 0, 0, 0));
+       JPanel root = createDashedPopupRoot(430, 200);
+       root.setLayout(new BorderLayout(0, 10));
+       JPanel header = createPopupHeader("Message!", dialog);
+       JPanel messageCard = new JPanel(new BorderLayout()) {
+           @Override
+           protected void paintComponent(Graphics g) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               g2.setColor(POPUP_INNER_WHT);
+               g2.fillRoundRect(0, 0, getWidth(), getHeight(), 22, 22);
+               g2.dispose();
+           }
+       };
+       messageCard.setOpaque(false);
+       messageCard.setBorder(new EmptyBorder(12, 20, 12, 20));
+       JLabel lblMsg = new JLabel(
+               "<html><center>" + htmlMessage + "</center></html>",
+               SwingConstants.CENTER
+       );
+       lblMsg.setFont(new Font("Segoe UI", Font.BOLD, 16));
+       lblMsg.setForeground(BSU_CRIMSON);
+       lblMsg.setHorizontalAlignment(SwingConstants.CENTER);
+       lblMsg.setVerticalAlignment(SwingConstants.CENTER);
+       messageCard.add(lblMsg, BorderLayout.CENTER);
+       JButton btnOk = createPopupBlushPill("OK", 380, 34);
+       btnOk.addActionListener(e -> dialog.dispose());
+       root.add(header, BorderLayout.NORTH);
+       root.add(messageCard, BorderLayout.CENTER);
+       root.add(btnOk, BorderLayout.SOUTH);
+       dialog.setContentPane(root);
+       dialog.getRootPane().setDefaultButton(btnOk);
+       dialog.pack();
+       dialog.setLocationRelativeTo(this);
+       dialog.setVisible(true);
+   }
+   private boolean showStyledConfirm(String htmlMessage) {
+       final boolean[] confirmed = {false};
+       JDialog dialog = new JDialog(this, "Confirm!", true);
+       dialog.setUndecorated(true);
+       dialog.setBackground(new Color(0, 0, 0, 0));
+       JPanel root = createDashedPopupRoot(430, 200);
+       root.setLayout(new BorderLayout(0, 10));
+       JPanel header = createPopupHeader("Confirm!", dialog);
+       JPanel messageCard = new JPanel(new BorderLayout()) {
+           @Override
+           protected void paintComponent(Graphics g) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               g2.setColor(POPUP_INNER_WHT);
+               g2.fillRoundRect(0, 0, getWidth(), getHeight(), 22, 22);
+               g2.dispose();
+           }
+       };
+       messageCard.setOpaque(false);
+       messageCard.setBorder(new EmptyBorder(12, 20, 12, 20));
+       JLabel lblMsg = new JLabel(
+               "<html><center>" + htmlMessage + "</center></html>",
+               SwingConstants.CENTER
+       );
+       lblMsg.setFont(new Font("Segoe UI", Font.BOLD, 16));
+       lblMsg.setForeground(BSU_CRIMSON);
+       lblMsg.setHorizontalAlignment(SwingConstants.CENTER);
+       lblMsg.setVerticalAlignment(SwingConstants.CENTER);
+       messageCard.add(lblMsg, BorderLayout.CENTER);
+       JPanel btnRow = new JPanel(new GridLayout(1, 2, 12, 0));
+       btnRow.setOpaque(false);
+       JButton btnYes = createPopupBlushPill("Yes", 180, 34);
+       btnYes.addActionListener(e -> {
+           confirmed[0] = true;
+           dialog.dispose();
+       });
+       JButton btnNo = createPopupBlushPill("No", 180, 34);
+       btnNo.addActionListener(e -> dialog.dispose());
+       btnRow.add(btnYes);
+       btnRow.add(btnNo);
+       root.add(header, BorderLayout.NORTH);
+       root.add(messageCard, BorderLayout.CENTER);
+       root.add(btnRow, BorderLayout.SOUTH);
+       dialog.setContentPane(root);
+       dialog.getRootPane().setDefaultButton(btnYes);
+       dialog.pack();
+       dialog.setLocationRelativeTo(this);
+       dialog.setVisible(true);
+       return confirmed[0];
+   }
+   // =========================================================================
+   // SHARED STYLING HELPERS
+   // =========================================================================
+   private void stylePillTable(JTable table, int statusBadgeCol) {
+       table.setRowHeight(48);
+       table.setShowGrid(false);
+       table.setIntercellSpacing(new Dimension(0, 6));
+       table.setOpaque(false);
+       table.setBackground(Color.WHITE);
+       JTableHeader header = table.getTableHeader();
+       header.setPreferredSize(new Dimension(100, 36));
+       header.setReorderingAllowed(false);
+       header.setDefaultRenderer(new DefaultTableCellRenderer() {
+           @Override
+           public Component getTableCellRendererComponent(JTable t, Object value, boolean isSelected,
+                                                          boolean hasFocus, int row, int column) {
+               JLabel lbl = new JLabel(value == null ? "" : value.toString(), SwingConstants.CENTER) {
+                   @Override
+                   protected void paintComponent(Graphics g) {
+                       Graphics2D g2 = (Graphics2D) g.create();
+                       g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                               RenderingHints.VALUE_ANTIALIAS_ON);
+                       g2.setColor(TABLE_HDR_PINK);
+                       int w = getWidth();
+                       int h = getHeight();
+                       if (column == 0) {
+                           g2.fillRoundRect(0, 0, w + 18, h, 28, 28);
+                       } else if (column == t.getColumnCount() - 1) {
+                           g2.fillRoundRect(-18, 0, w + 18, h, 28, 28);
+                       } else {
+                           g2.fillRect(0, 0, w, h);
+                       }
+                       g2.dispose();
+                       super.paintComponent(g);
+                   }
+               };
+               lbl.setFont(new Font("Segoe UI", Font.BOLD, 12));
+               lbl.setForeground(BSU_CRIMSON);
+               lbl.setOpaque(false);
+               return lbl;
+           }
+       });
+       TableCellRenderer pillRowRenderer = new TableCellRenderer() {
+           @Override
+           public Component getTableCellRendererComponent(JTable t, Object value, boolean isSelected,
+                                                          boolean hasFocus, int row, int column) {
+               int lastCol = t.getColumnCount() - 1;
+               JPanel cell = new JPanel(new GridBagLayout()) {
+                   @Override
+                   protected void paintComponent(Graphics g) {
+                       Graphics2D g2 = (Graphics2D) g.create();
+                       g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                               RenderingHints.VALUE_ANTIALIAS_ON);
+                       int w = getWidth();
+                       int h = getHeight();
+                       int arc = 24;
+                       int padY = 2;
+                       int boxH = h - padY * 2;
+                       Color fill = isSelected ? Color.WHITE : ROW_PILL_BG;
+                       Color strokeColor = isSelected ? BSU_CRIMSON : ROW_PILL_BORDER;
+                       float strokeWidth = isSelected ? 2.6f : 1.5f;
+                       g2.setColor(fill);
+                       if (column == 0) {
+                           g2.fillRoundRect(2, padY, w + arc, boxH, arc, arc);
+                       } else if (column == lastCol) {
+                           g2.fillRoundRect(-arc, padY, w + arc - 2, boxH, arc, arc);
+                       } else {
+                           g2.fillRect(0, padY, w, boxH);
+                       }
+                       g2.setColor(strokeColor);
+                       g2.setStroke(new BasicStroke(strokeWidth));
+                       if (column == 0) {
+                           g2.drawRoundRect(2, padY, w + arc, boxH - 1, arc, arc);
+                       } else if (column == lastCol) {
+                           g2.drawRoundRect(-arc, padY, w + arc - 3, boxH - 1, arc, arc);
+                       } else {
+                           g2.drawLine(0, padY, w, padY);
+                           g2.drawLine(0, padY + boxH - 1, w, padY + boxH - 1);
+                       }
+                       g2.dispose();
+                   }
+               };
+               cell.setOpaque(false);
+               if (column == statusBadgeCol) {
+                   String status = value == null ? "" : value.toString().toUpperCase();
+                   String badgeText = "WALK_IN".equals(status) ? "WALK IN" : status;
+                   Color pillColor = switch (status) {
+                       case "COMPLETED" -> STATUS_COMPLETED;
+                       case "CANCELLED" -> STATUS_CANCELLED;
+                       case "PENDING"   -> STATUS_PENDING;
+                       default          -> STATUS_CONFIRMED;
+                   };
+                   JLabel badge = new JLabel(badgeText, SwingConstants.CENTER) {
+                       @Override
+                       protected void paintComponent(Graphics g) {
+                           Graphics2D g2 = (Graphics2D) g.create();
+                           g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                                   RenderingHints.VALUE_ANTIALIAS_ON);
+                           g2.setColor(pillColor);
+                           g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+                           g2.dispose();
+                           super.paintComponent(g);
+                       }
+                   };
+                   badge.setFont(new Font("Segoe UI", Font.BOLD, 11));
+                   badge.setForeground(Color.WHITE);
+                   badge.setPreferredSize(new Dimension(104, 26));
+                   cell.add(badge);
+               } else {
+                   String text = value == null ? "" : value.toString();
+                   JLabel lbl = new JLabel(
+                           "<html><div style='text-align:center;'>" + text + "</div></html>",
+                           SwingConstants.CENTER
+                   );
+                   lbl.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+                   lbl.setForeground(TEXT_DARK);
+                   cell.add(lbl);
+               }
+               return cell;
+           }
+       };
+       for (int i = 0; i < table.getColumnCount(); i++) {
+           table.getColumnModel().getColumn(i).setCellRenderer(pillRowRenderer);
+       }
+   }
+   private JPanel createRoundedWhiteCard(int radius) {
+       JPanel card = new JPanel() {
+           @Override
+           protected void paintComponent(Graphics g) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               g2.setColor(Color.WHITE);
+               g2.fillRoundRect(0, 0, getWidth(), getHeight(), radius, radius);
+               g2.dispose();
+           }
+       };
+       card.setOpaque(false);
+       return card;
+   }
+   private JPanel createDashedPopupRoot(int w, int h) {
+       JPanel root = new JPanel() {
+           @Override
+           protected void paintComponent(Graphics g) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               int width = getWidth();
+               int height = getHeight();
+               g2.setColor(POPUP_CORAL_RED);
+               g2.fillRoundRect(2, 2, width - 5, height - 5, 36, 36);
+               float[] dash = {6f, 4f};
+               g2.setColor(Color.BLACK);
+               g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND,
+                       10f, dash, 0f));
+               g2.drawRoundRect(2, 2, width - 5, height - 5, 36, 36);
+               g2.dispose();
+           }
+       };
+       root.setOpaque(false);
+       root.setBorder(new EmptyBorder(10, 18, 16, 18));
+       root.setPreferredSize(new Dimension(w, h));
+       return root;
+   }
+   private JPanel createPopupHeader(String title, JDialog dialog) {
+       JPanel header = new JPanel(new BorderLayout());
+       header.setOpaque(false);
+       JLabel spacerLeft = new JLabel(" ");
+       spacerLeft.setPreferredSize(new Dimension(24, 24));
+       JLabel lblTitle = new JLabel(title, SwingConstants.CENTER);
+       lblTitle.setFont(new Font("Segoe UI", Font.BOLD, 17));
+       lblTitle.setForeground(Color.WHITE);
+       JButton btnClose = new JButton(new Icon() {
+           public int getIconWidth() { return 16; }
+           public int getIconHeight() { return 16; }
+           public void paintIcon(Component c, Graphics g, int x, int y) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               g2.setColor(Color.BLACK);
+               g2.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+               g2.drawLine(x + 3, y + 3, x + 13, y + 13);
+               g2.drawLine(x + 13, y + 3, x + 3, y + 13);
+               g2.dispose();
+           }
+       });
+       btnClose.setContentAreaFilled(false);
+       btnClose.setBorderPainted(false);
+       btnClose.setFocusPainted(false);
+       btnClose.setCursor(new Cursor(Cursor.HAND_CURSOR));
+       btnClose.setPreferredSize(new Dimension(24, 24));
+       btnClose.addActionListener(e -> dialog.dispose());
+       header.add(spacerLeft, BorderLayout.WEST);
+       header.add(lblTitle, BorderLayout.CENTER);
+       header.add(btnClose, BorderLayout.EAST);
+       return header;
+   }
+   private JButton createPopupBlushPill(String text, int width, int height) {
+       JButton btn = new JButton(text) {
+           @Override
+           protected void paintComponent(Graphics g) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               int w = getWidth();
+               int h = getHeight();
+               g2.setColor(getModel().isRollover() ? new Color(245, 195, 195) : POPUP_OK_BLUSH);
+               g2.fillRoundRect(1, 1, w - 3, h - 3, h - 3, h - 3);
+               g2.setColor(Color.BLACK);
+               g2.setStroke(new BasicStroke(1.3f));
+               g2.drawRoundRect(1, 1, w - 3, h - 3, h - 3, h - 3);
+               g2.dispose();
+               super.paintComponent(g);
+           }
+       };
+       btn.setFont(new Font("Segoe UI", Font.BOLD, 15));
+       btn.setForeground(TEXT_DARK);
+       btn.setContentAreaFilled(false);
+       btn.setBorderPainted(false);
+       btn.setFocusPainted(false);
+       btn.setCursor(new Cursor(Cursor.HAND_CURSOR));
+       btn.setPreferredSize(new Dimension(width, height));
+       btn.setMaximumSize(new Dimension(width, height));
+       btn.setAlignmentX(Component.CENTER_ALIGNMENT);
+       return btn;
+   }
+   private JButton createCrimsonActionPill(String text, int width, int height) {
+       JButton btn = new JButton(text) {
+           @Override
+           protected void paintComponent(Graphics g) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               int w = getWidth();
+               int h = getHeight();
+               g2.setColor(getModel().isRollover() ? CRIMSON_HOVER : CRIMSON_BTN);
+               g2.fillRoundRect(1, 1, w - 3, h - 3, h - 3, h - 3);
+               g2.setColor(Color.BLACK);
+               g2.setStroke(new BasicStroke(1.3f));
+               g2.drawRoundRect(1, 1, w - 3, h - 3, h - 3, h - 3);
+               g2.dispose();
+               super.paintComponent(g);
+           }
+       };
+       btn.setFont(new Font("Segoe UI", Font.BOLD, 14));
+       btn.setForeground(Color.WHITE);
+       btn.setContentAreaFilled(false);
+       btn.setBorderPainted(false);
+       btn.setFocusPainted(false);
+       btn.setCursor(new Cursor(Cursor.HAND_CURSOR));
+       btn.setPreferredSize(new Dimension(width, height));
+       return btn;
+   }
+   private JButton createDarkActionPill(String text, int width, int height) {
+       JButton btn = new JButton(text) {
+           @Override
+           protected void paintComponent(Graphics g) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               int w = getWidth();
+               int h = getHeight();
+               g2.setColor(getModel().isRollover() ? new Color(60, 62, 70) : STATUS_CANCELLED);
+               g2.fillRoundRect(1, 1, w - 3, h - 3, h - 3, h - 3);
+               g2.dispose();
+               super.paintComponent(g);
+           }
+       };
+       btn.setFont(new Font("Segoe UI", Font.BOLD, 13));
+       btn.setForeground(Color.WHITE);
+       btn.setContentAreaFilled(false);
+       btn.setBorderPainted(false);
+       btn.setFocusPainted(false);
+       btn.setCursor(new Cursor(Cursor.HAND_CURSOR));
+       btn.setPreferredSize(new Dimension(width, height));
+       return btn;
+   }
+   private JLabel makeBoldLabel(String text) {
+       JLabel lbl = new JLabel(text);
+       lbl.setFont(new Font("Segoe UI", Font.BOLD, 13));
+       lbl.setForeground(TEXT_DARK);
+       return lbl;
+   }
+   private JPanel wrapFieldInPill(JTextField field, int width, int height, Color bg, Color border, int align) {
+       JPanel pill = new JPanel(new BorderLayout()) {
+           @Override
+           protected void paintComponent(Graphics g) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               int w = getWidth();
+               int h = getHeight();
+               g2.setColor(bg);
+               g2.fillRoundRect(1, 1, w - 3, h - 3, h - 3, h - 3);
+               g2.setColor(border);
+               g2.setStroke(new BasicStroke(1.4f));
+               g2.drawRoundRect(1, 1, w - 3, h - 3, h - 3, h - 3);
+               g2.dispose();
+           }
+       };
+       pill.setOpaque(false);
+       pill.setPreferredSize(new Dimension(width, height));
+       field.setOpaque(false);
+       field.setFont(new Font("Segoe UI", Font.BOLD, 13));
+       field.setForeground(TEXT_DARK);
+       field.setHorizontalAlignment(align);
+       field.setBorder(new EmptyBorder(2, 14, 2, 14));
+       pill.add(field, BorderLayout.CENTER);
+       return pill;
+   }
+   private <T> JPanel wrapComboInPill(JComboBox<T> combo, int width, int height, Color bg, Color border) {
+       JPanel pill = new JPanel(new BorderLayout()) {
+           @Override
+           protected void paintComponent(Graphics g) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               int w = getWidth();
+               int h = getHeight();
+               g2.setColor(bg);
+               g2.fillRoundRect(1, 1, w - 3, h - 3, h - 3, h - 3);
+               g2.setColor(border);
+               g2.setStroke(new BasicStroke(1.4f));
+               g2.drawRoundRect(1, 1, w - 3, h - 3, h - 3, h - 3);
+               g2.dispose();
+           }
+       };
+       pill.setOpaque(false);
+       pill.setPreferredSize(new Dimension(width, height));
+       combo.setFont(new Font("Segoe UI", Font.BOLD, 13));
+       combo.setForeground(TEXT_DARK);
+       combo.setOpaque(false);
+       combo.setBorder(new EmptyBorder(0, 12, 0, 4));
+       combo.setCursor(new Cursor(Cursor.HAND_CURSOR));
+       combo.setRenderer(new DefaultListCellRenderer() {
+           @Override
+           public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                         boolean isSelected, boolean cellHasFocus) {
+               JLabel lbl = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+               lbl.setFont(new Font("Segoe UI", Font.BOLD, 13));
+               lbl.setBorder(new EmptyBorder(4, 8, 4, 8));
+               if (index == -1) {
+                   lbl.setOpaque(false);
+                   lbl.setForeground(TEXT_DARK);
+               } else {
+                   lbl.setOpaque(true);
+                   lbl.setBackground(isSelected ? BSU_CRIMSON : Color.WHITE);
+                   lbl.setForeground(isSelected ? Color.WHITE : TEXT_DARK);
+               }
+               return lbl;
+           }
+       });
+       combo.setUI(new javax.swing.plaf.basic.BasicComboBoxUI() {
+           @Override
+           protected JButton createArrowButton() {
+               JButton arrow = new JButton(new Icon() {
+                   public int getIconWidth() { return 14; }
+                   public int getIconHeight() { return 14; }
+                   public void paintIcon(Component c, Graphics g, int x, int y) {
+                       Graphics2D g2 = (Graphics2D) g.create();
+                       g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                               RenderingHints.VALUE_ANTIALIAS_ON);
+                       g2.setColor(new Color(45, 45, 50));
+                       g2.fillPolygon(
+                               new int[]{x + 2, x + 12, x + 7},
+                               new int[]{y + 4, y + 4, y + 11},
+                               3
+                       );
+                       g2.dispose();
+                   }
+               });
+               arrow.setContentAreaFilled(false);
+               arrow.setBorderPainted(false);
+               arrow.setFocusPainted(false);
+               arrow.setOpaque(false);
+               arrow.setBorder(new EmptyBorder(0, 0, 0, 8));
+               return arrow;
+           }
+           @Override
+           public void paintCurrentValueBackground(Graphics g, Rectangle bounds, boolean hasFocus) {
+           }
+       });
+       pill.add(combo, BorderLayout.CENTER);
+       return pill;
+   }
+   private Icon createRefreshIcon(Color color, int size) {
+       return new Icon() {
+           public int getIconWidth() { return size; }
+           public int getIconHeight() { return size; }
+           public void paintIcon(Component c, Graphics g, int x, int y) {
+               Graphics2D g2 = (Graphics2D) g.create();
+               g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                       RenderingHints.VALUE_ANTIALIAS_ON);
+               g2.setColor(color);
+               g2.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+               int pad = 3;
+               int d = size - pad * 2;
+               g2.draw(new Arc2D.Double(x + pad, y + pad, d, d, 30, 130, Arc2D.OPEN));
+               g2.draw(new Arc2D.Double(x + pad, y + pad, d, d, 210, 130, Arc2D.OPEN));
+               g2.fillPolygon(new int[]{x + size - 5, x + size - 1, x + size - 7}, new int[]{y + 3, y + 8, y + 8}, 3);
+               g2.fillPolygon(new int[]{x + 5, x + 1, x + 7}, new int[]{y + size - 3, y + size - 8, y + size - 8}, 3);
+               g2.dispose();
+           }
+       };
+   }
+   private Image createWindowIcon() {
+       BufferedImage img = new BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB);
+       Graphics2D g2 = img.createGraphics();
+       g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+               RenderingHints.VALUE_ANTIALIAS_ON);
+       g2.setColor(BSU_CRIMSON);
+       g2.fillOval(1, 1, 22, 22);
+       g2.setColor(Color.WHITE);
+       g2.fillRect(10, 5, 4, 14);
+       g2.fillRect(5, 10, 14, 4);
+       g2.dispose();
+       return img;
+   }
+}
+
