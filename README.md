@@ -48,3 +48,22 @@ The system is organized around five (5) foundational operational modules:
 * **Provider Daily Patient Queue Report:** Generates daily patient queue reports for Doctor and Dentist accounts.
 
 ---
+## UI Walkthrough
+
+### 1. Authentication Screens (`LoginFrame` and `RegisterFrame`)
+* **Login:** Users enter their credentials and sign in through `UserManager`, which routes them to their role-specific dashboard.
+* **Student Registration:** New students register with their full name, `XX-XXXXX` SR-Code, username, and password, with client-side validation before saving to `users`.
+
+### 2. Student Dashboard (`StudentDashboard`)
+* **Announcements:** Displays published notices loaded via `AnnouncementManager`.
+* **Slot Booking:** Lets students choose a service/provider, date, and available time slot, then submits through `AppointmentManager` to lock the slot and create a `PENDING` booking.
+* **Manage Bookings:** Shows the student's appointment list and supports cancelling eligible bookings while releasing the schedule slot.
+
+### 3. Provider Queues (`DoctorDashboard` and `DentistDashboard`)
+* **Daily Queue View:** Filters appointments by selected date (`YYYY-MM-DD`) via `AppointmentManager`.
+* **Queue Updates:** Lets doctors and dentists mark eligible `CONFIRMED` or `WALK_IN` visits as `COMPLETED`.
+
+### 4. Admin Console (`AdminDashboard`)
+* **Appointments and Walk-Ins:** Supports status updates, cleanup by status, and logging `WALK_IN` records (with or without a linked student account).
+* **Schedule Management:** Generates interval slots, blocks dates, and removes slots in `provider_schedules`.
+* **Announcements and Users:** Publishes, edits, or deletes notices via `AnnouncementManager`, and manages accounts or batch removals via `UserManager`.
